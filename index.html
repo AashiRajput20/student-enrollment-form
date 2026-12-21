@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Enrollment Form</title>
+<link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
+<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+<script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
+<script src="https://login2explore.com/jpdb/resources/js/0.0.3/jpdb-commons.js"></script>
+<style>
+    body { background: #eef2f7; }
+    .panel { max-width: 640px; margin: 30px auto; }
+    .panel-title { font-size: 22px; }
+    #message { min-height: 20px; margin-bottom: 15px; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="panel panel-primary">
+        <div class="panel-heading">
+            <h1 class="panel-title">Student Enrollment Form</h1>
+        </div>
+        <div class="panel-body">
+            <form id="studentForm" autocomplete="off" novalidate>
+                <div class="form-group">
+                    <label for="rollNo">Roll No</label>
+                    <input type="text" class="form-control" id="rollNo"
+                           placeholder="Enter Roll No and press Enter or Tab">
+                </div>
+                <div class="form-group">
+                    <label for="fullName">Full Name</label>
+                    <input type="text" class="form-control field" id="fullName" placeholder="Enter Full Name">
+                </div>
+                <div class="form-group">
+                    <label for="className">Class</label>
+                    <input type="text" class="form-control field" id="className" placeholder="Enter Class">
+                </div>
+                <div class="form-group">
+                    <label for="birthDate">Birth Date</label>
+                    <input type="date" class="form-control field" id="birthDate">
+                </div>
+                <div class="form-group">
+                    <label for="address">Address</label>
+                    <textarea class="form-control field" id="address" rows="3" placeholder="Enter Address"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="enrollmentDate">Enrollment Date</label>
+                    <input type="date" class="form-control field" id="enrollmentDate">
+                </div>
+
+                <div id="message" role="status"></div>
+
+                <button type="button" class="btn btn-success" id="saveBtn">Save</button>
+                <button type="button" class="btn btn-primary" id="updateBtn">Update</button>
+                <button type="button" class="btn btn-default" id="resetBtn">Reset</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ---------- Database settings ----------
+    var TOKEN = "90933331|-31949154230913329|90902603";  
+    var DB_NAME = "SCHOOL-DB";
+    var REL_NAME = "STUDENT-TABLE1";
+    var BASE_URL = "https://api.login2explore.com:5577";
+
+    var recordNo = null;  // record number of the student being updated
+
+    // Sends a request to JPDB and returns the response (null if it fails)
+    function sendRequest(request, endPoint) {
+        var response = null;
+        jQuery.ajaxSetup({async: false});
+        try {
+            response = executeCommandAtGivenBaseUrl(request, BASE_URL, endPoint);
+        } catch (e) {
+            response = null;
+        } finally {
+            jQuery.ajaxSetup({async: true});
+        }
+        return response || null;
+    }
+
+    function showMessage(text, type) {
+        $("#message").attr("class", type ? "text-" + type : "").text(text);
+    }
+
+    // Step 2: empty form, only Roll No enabled
+    function resetForm() {
+        recordNo = null;
+        $("#studentForm")[0].reset();
+        $(".field, #saveBtn, #updateBtn, #resetBtn").prop("disabled", true);
+        $("#rollNo").prop("disabled", false).focus();
+    }
+
+    // Step 3: check whether the Roll No already exists
+    function checkRollNo() {
+        if ($("#rollNo").prop("disabled")) {
+            return;
+        }
+        var rollNo = $("#rollNo").val().trim();
+        if (rollNo === "") {
+            return;
+        }
+
+        var request = createGET_BY_KEYRequest(TOKEN, DB_NAME, REL_NAME,
+                JSON.stringify({"Roll-No": rollNo}));
+        var response = sendRequest(request, "/api/irl");
+
+        if (response && response.status === 200) {
+            // Existing student: show data, allow Update
+            var result = JSON.parse(response.data);
+            var student = result.record;
+            recordNo = result.rec_no;
+
+            enableForm("#updateBtn");
+            $("#fullName").val(student["Full-Name"]);
+            $("#className").val(student["Class"]);
+            $("#birthDate").val(student["Birth-Date"]);
+            $("#address").val(student["Address"]);
+            $("#enrollmentDate").val(student["Enrollment-Date"]);
+            showMessage("Record found. Edit the details and click Update.", "info");
+        } else if (response && response.status === 400 && !/token/i.test(response.message)) {
+            // New student: allow Save
+            enableForm("#saveBtn");
+            showMessage("New Roll No. Fill in the details and click Save.", "info");
+        } else {
+            showMessage("Database error: " + (response ? response.message :
+                    "could not connect. Check your internet connection."), "danger");
+        }
+    }
+
+    function enableForm(actionButton) {
+        $("#rollNo").prop("disabled", true);  // primary key is locked
+        $(".field, #resetBtn").prop("disabled", false);
+        $(actionButton).prop("disabled", false);
+        $("#fullName").focus();
+    }
+
+    // Returns the form data as a JSON string, or "" if something is invalid
+    function validateAndGetFormData() {
+        var fields = [
+            ["rollNo", "Roll No", "Roll-No"],
+            ["fullName", "Full Name", "Full-Name"],
+            ["className", "Class", "Class"],
+            ["birthDate", "Birth Date", "Birth-Date"],
+            ["address", "Address", "Address"],
+            ["enrollmentDate", "Enrollment Date", "Enrollment-Date"]
+        ];
+        var data = {};
+
+        for (var i = 0; i < fields.length; i++) {
+            var id = fields[i][0];
+            var value = $("#" + id).val().trim();
+            if (value === "") {
+                showMessage(fields[i][1] + " is required.", "danger");
+                $("#" + id).focus();
+                return "";
+            }
+            data[fields[i][2]] = value;  // column name in the database
+        }
+
+        if (new Date(data["Birth-Date"]) > new Date()) {
+            showMessage("Birth Date cannot be in the future.", "danger");
+            $("#birthDate").focus();
+            return "";
+        }
+        if (data["Enrollment-Date"] <= data["Birth-Date"]) {
+            showMessage("Enrollment Date must be after Birth Date.", "danger");
+            $("#enrollmentDate").focus();
+            return "";
+        }
+        return JSON.stringify(data);
+    }
+
+    // Reset the form after a successful Save or Update
+    function finish(response, successText) {
+        if (response && response.status === 200) {
+            resetForm();
+            showMessage(successText, "success");
+        } else {
+            showMessage("Operation failed: " + (response ? response.message :
+                    "could not connect to the database."), "danger");
+        }
+    }
+
+    function saveStudent() {
+        var jsonStr = validateAndGetFormData();
+        if (jsonStr === "") {
+            return;
+        }
+        var request = createPUTRequest(TOKEN, jsonStr, DB_NAME, REL_NAME);
+        finish(sendRequest(request, "/api/iml"), "Student saved successfully.");
+    }
+
+    function updateStudent() {
+        var jsonStr = validateAndGetFormData();
+        if (jsonStr === "") {
+            return;
+        }
+        var request = createUPDATERecordRequest(TOKEN, jsonStr, DB_NAME, REL_NAME, recordNo);
+        finish(sendRequest(request, "/api/iml"), "Student updated successfully.");
+    }
+
+    $(function () {
+        $("#rollNo").on("keydown", function (e) {
+            if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
+                e.preventDefault();
+                checkRollNo();
+            }
+        }).on("change", checkRollNo);
+
+        // Stop Enter from reloading the page
+        $("#studentForm").on("submit", function (e) {
+            e.preventDefault();
+        });
+
+        $("#saveBtn").on("click", saveStudent);
+        $("#updateBtn").on("click", updateStudent);
+        $("#resetBtn").on("click", function () {
+            resetForm();
+            showMessage("");
+        });
+
+        resetForm();
+    });
+</script>
+</body>
+</html>
